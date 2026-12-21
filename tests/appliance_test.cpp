@@ -601,6 +601,47 @@ int main(int argc, char** argv) {
     deny_dynamic.generation = 3; deny_dynamic.neighbor_discovery = false;
     throws([&] { reload_pending.reload(deny_dynamic); }, "discovery mode change requires restart");
 
+    {
+        // ICMP echo query NAT (RFC 5508): identifiers are translated like ports.
+        auto echo = [&](const std::string& ingress, Address source, Address destination, unsigned type, unsigned id) {
+            auto packet = udp(config, ingress, source, destination, 0, 0);
+            packet[23] = 1; std::fill(packet.begin() + 34, packet.end(), 0);
+            packet[34] = type; put16(packet, 38, id); put16(packet, 40, 7); packet[42] = 0x99;
+            put16(packet, 36, reference(std::span(packet).subspan(34))); set_ip_checksum(packet); return packet;
+        };
+        auto valid = [&](const Decision& d) {
+            return reference(std::span(d.frame).subspan(14, 20)) == 0 && reference(std::span(d.frame).subspan(34)) == 0;
+        };
+        Appliance pinger(config);
+        auto request = pinger.process("lan", echo("lan", a, b, 8, 0x1234), 0);
+        require(request.reason == "new_icmp_mapping" && request.egress == "wan" && read32(request.frame, 26) == external &&
+                read16(request.frame, 38) == 40000 && request.frame[22] == 63 && valid(request),
+                "echo request leaves with SNAT address/identifier and valid checksums");
+        auto reply = pinger.process("wan", echo("wan", b, external, 0, 40000), 1);
+        require(reply.reason == "tracked_icmp" && reply.egress == "lan" && read32(reply.frame, 30) == a &&
+                read16(reply.frame, 38) == 0x1234 && valid(reply), "echo reply restored despite default deny");
+        require(read16(pinger.process("lan", echo("lan", a, b, 8, 0x1234), 2).frame, 38) == 40000, "echo mapping pinned");
+        auto second = pinger.process("lan", echo("lan", a, b, 8, 0x4321), 3);
+        require(second.reason == "new_icmp_mapping" && read16(second.frame, 38) == 40001, "distinct identifier mapped");
+        require(pinger.process("wan", echo("wan", b, external, 8, 40000), 4).reason == "echo_reply",
+                "inbound request on a mapped identifier is answered locally, never forwarded inside");
+        require(pinger.process("wan", echo("wan", b, external, 0, 40003), 5).reason != "tracked_icmp",
+                "unmapped echo reply is not tracked");
+        auto datagram = pinger.process("lan", udp(config, "lan", a, b, 7777), 6);
+        require(datagram.reason == "new_udp_mapping" && read16(datagram.frame, 34) == 40000,
+                "ICMP identifiers and UDP ports are separate NAT namespaces");
+        auto traceroute = pinger.process("wan", make_error(request.frame, request.frame.size() - 14), 7);
+        require(traceroute.reason == "related_icmp" && traceroute.egress == "lan" && read32(traceroute.frame, 30) == a &&
+                read32(traceroute.frame, 54) == a && read16(traceroute.frame, 66) == 0x1234 && valid(traceroute) &&
+                reference(std::span(traceroute.frame).subspan(42, 20)) == 0 &&
+                reference(std::span(traceroute.frame).subspan(62)) == 0, "related error quoting an echo is restored");
+        require(pinger.process("wan", make_error(request.frame, 28), 8).reason == "related_icmp",
+                "minimum quote of an echo request supported");
+        require(pinger.metrics().find("netforge_icmp_mappings 2\n") != std::string::npos, "ICMP mapping gauge");
+        require(pinger.process("wan", echo("wan", b, external, 0, 40000), 1 + config.udp_timeout_ms + 10).reason != "tracked_icmp",
+                "idle echo mapping expires with the datagram timeout");
+    }
+
     // Rendered labels cannot inject metric lines or change label boundaries.
     require(metric_label("a\"b\\c\n") == "a\\\"b\\\\c\\n", "Prometheus label escaping");
     const auto rendered = port_metrics({{"lan", {2, 90, 3, 132, 0}}});

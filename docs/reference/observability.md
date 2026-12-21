@@ -13,7 +13,7 @@ Counters reset on process restart; high-water values are process-lifetime gauges
 | engine_received_bytes_total | Ethernet frame bytes presented to process, including malformed frames and queue reprocessing |
 | engine_emitted_bytes_total | Bytes in emitted core decisions, not necessarily successful socket sends |
 | reprocessed_total / reprocessed_bytes_total | Queued original frames re-entering validation/routing after resolution |
-| udp_mappings / tcp_mappings | Current tracked mappings |
+| udp_mappings / tcp_mappings / icmp_mappings | Current tracked mappings (ICMP counts echo query mappings) |
 | flows_expired_total / flows_high_water | Reclaimed idle mappings and peak combined table occupancy |
 | acl_rule_evaluations_total | Candidate rules examined for new/untracked traffic |
 | acl_rule_matches_total | First-match rule decisions; established mappings bypass ACL re-evaluation |

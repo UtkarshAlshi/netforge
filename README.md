@@ -20,8 +20,9 @@ root access, network configuration, or a running service.
 
 - **Packet processing:** Ethernet/IPv4 validation, longest-prefix routing, ordered
   ACLs, TTL/MTU handling, checksums, ARP and related ICMP translation.
-- **Stateful services:** UDP/TCP tracking, SNAT/PAT, virtual service translation,
-  round robin, weighted round robin, least-connections, rendezvous hashing and draining.
+- **Stateful services:** UDP/TCP tracking, SNAT/PAT, ICMP echo (ping) NAT, virtual
+  service translation, round robin, weighted round robin, least-connections,
+  rendezvous hashing and draining.
 - **Concurrency:** one or two state owners, bounded queues, disjoint PAT ranges,
   reverse-flow affinity, expiry and transactional configuration reload.
 - **Management:** authenticated HTTP, optional mutual TLS, configuration generation
@@ -30,6 +31,13 @@ root access, network configuration, or a running service.
   crash recovery, process/socket/rule/backend/health metrics and saved HTML views.
 - **Backend integration:** restricted XDP routing/filtering and real DPDK ring,
   PCAP and AF_PACKET PMD paths, with byte-parity and ownership/cleanup checks.
+
+Pings work through source NAT like UDP/TCP flows. An inside host's echo request
+leaves with the SNAT address and an identifier from the SNAT port range, and the
+matching echo reply is translated back without an ACL rule. Only replies come
+back through a mapping; an outside host cannot start a ping inward through one. ICMP errors
+about a translated ping, such as traceroute's Time Exceeded, are translated back
+too. [ICMP echo NAT details →](docs/reference/configuration.md)
 
 The reference backend provides the broadest stateful feature set. XDP and DPDK
 have explicit restricted contracts; they are not interchangeable full firewalls.
@@ -63,7 +71,7 @@ hex, generated JSON and source/executable hashes. Expected outcomes:
 
 | Scenario | Result you can explain |
 |---|---|
-| Routing | TTL64 becomes63; Ethernet next-hop addresses change |
+| Routing | TTL64 becomes63; Ethernet next-hop addresses change; the ping leaves with the SNAT address |
 | Source NAT | Client source becomes `10.77.0.254:40000` |
 | Load balancing | Three packets select A, B, A; the first flow stays pinned |
 | TTL expiry | TTL1 produces ICMP Time Exceeded |

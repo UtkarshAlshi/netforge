@@ -27,7 +27,7 @@ queues, retransmissions and cache poisoning inside this first release.
 
 ## D004: UDP state and translation
 
-Only UDP creates tracked mappings. New-flow ACLs see original ingress addresses
+UDP, opt-in stateful TCP and ICMP echo requests create tracked mappings. New-flow ACLs see original ingress addresses
 and ports. Service DNAT precedes route lookup; SNAT follows egress selection.
 Reverse lookup requires the expected ingress and translated inverse tuple. An
 unmatched reply must pass normal ACL policy. Default-deny examples reject it.

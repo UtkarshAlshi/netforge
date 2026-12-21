@@ -250,6 +250,31 @@ int main(int argc, char** argv) {
             require(good.load(), "concurrent producers, maintenance and reload preserve owner/completion");
         }
         for (std::size_t count : {1U, 2U}) {
+            // ICMP echo query NAT: worker ACLs are UDP/TCP-only, so admit ICMP by default
+            // policy. Owner zero holds every echo mapping and receives its replies.
+            auto pinging = config; pinging.default_allow = true;
+            WorkerPool pool(pinging, count);
+            Appliance serial(pool.worker_config(0));
+            auto echo = [](std::string ingress, std::vector<std::uint8_t> frame, unsigned type, unsigned id, std::uint64_t time) {
+                frame[23] = 1; std::fill(frame.begin() + 34, frame.end(), 0);
+                frame[34] = static_cast<std::uint8_t>(type); nf_put16(frame.data() + 38, static_cast<__u16>(id)); checksums(frame);
+                return WorkerPacket{std::move(ingress), std::move(frame), time};
+            };
+            auto ping = echo("lan", request(1).frame, 8, 0x2222, 1);
+            auto out = pool.submit_batch({ping})[0].get();
+            compare(out.decision, serial.process(ping.ingress, ping.frame, ping.now_ms));
+            require(out.owner == 0 && out.decision.reason == "new_icmp_mapping" &&
+                    nf_u32(out.decision.frame.data() + 26) == address("10.89.0.1") &&
+                    nf_u16(out.decision.frame.data() + 38) >= pool.worker_config(0).snat->first &&
+                    nf_u16(out.decision.frame.data() + 38) <= pool.worker_config(0).snat->last, "worker echo request mapped by owner zero");
+            auto back = reply(pinging, out.decision, 2);
+            auto pong = echo("wan", back.frame, 0, nf_u16(out.decision.frame.data() + 38), 2);
+            auto returned = pool.submit_batch({pong})[0].get();
+            compare(returned.decision, serial.process(pong.ingress, pong.frame, pong.now_ms));
+            require(returned.owner == 0 && returned.decision.reason == "tracked_icmp" &&
+                    nf_u16(returned.decision.frame.data() + 38) == 0x2222, "worker echo reply restored by owner zero");
+        }
+        for (std::size_t count : {1U, 2U}) {
             auto advanced = config; advanced.tcp_stateful = true;
             advanced.rules.front().destination = {0, 0}; // ACL matches original service VIP tuple.
             auto rule = advanced.rules.front(); rule.protocol = 6; advanced.rules.push_back(rule);

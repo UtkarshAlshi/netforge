@@ -14,6 +14,9 @@ before opening raw sockets; unsupported policies are rejected.
 - Bounded queues/batches and packet sizes prevent unbounded buffering. Expiry and
   maintenance run even while idle. Shutdown drains bounded work and joins owners.
 - UDP/TCP NAT, service translation and related ICMP have owner-affine coverage.
+  ICMP echo query mappings are owned by owner zero, which receives every ICMP
+  packet that is not a related error quoting a UDP/TCP mapping. ICMP ACL rules
+  are rejected, so echo traffic needs `default allow` in worker mode.
   Dynamic ARP/discovery is rejected. Global least-connections scheduling is
   unsupported; do not confuse per-owner state with a global load view.
 
