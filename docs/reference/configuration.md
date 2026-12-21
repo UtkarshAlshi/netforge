@@ -72,7 +72,19 @@ addresses, transport ports, IPv4 checksum and any present transport checksum are
 repaired, including truncated quotes. Path-MTU values are preserved. These errors
 do not refresh state. Exact tuple matching is not ICMP authentication; spoofed
 errors with a known mapped tuple remain possible. Forward-direction ICMP errors
-quoting reply packets and ICMP echo NAT remain unsupported.
+quoting reply packets remain unsupported.
+
+ICMP echo requests (type 8, code 0) create query mappings in the shared flow table,
+following [RFC 5508](https://www.rfc-editor.org/rfc/rfc5508). The identifier acts
+as the mapping's port: through SNAT it is replaced by a port from the SNAT range,
+in an ICMP namespace separate from UDP/TCP, and the ICMP checksum is recomputed.
+Matching echo replies (type 0) are admitted on the return interface without an ACL
+decision and restored to the original address/identifier. Mappings are
+direction-strict: a request arriving on a mapped identifier from the outside is
+never forwarded inward. Unmatched replies create no state and remain ACL-governed.
+Echo mappings use the datagram idle timeout from `limits`. Related errors quoting a
+translated echo request (for example ICMP traceroute) are restored with the quoted
+identifier and ICMP checksum repaired. Other ICMP query types are not tracked.
 
 Checksum repair follows [RFC 1624 equation 3](https://www.rfc-editor.org/rfc/rfc1624);
 ICMP NAT translation is discussed in [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022).

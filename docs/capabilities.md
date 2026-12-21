@@ -12,6 +12,7 @@ production certification. Examples are synthetic policies for isolated labs.
 | Backend selection/draining | RR/weighted/least/rendezvous | Subset; global least-connections rejected | No | No |
 | Dynamic ARP resolution | Bounded cache/queues | Rejected | No | No |
 | Related ICMP reverse NAT | Yes | Owner-affine handling | No generation/fallback | Exceptions discarded/punted by mode |
+| ICMP echo query NAT | Yes | Owner zero; ICMP ACL rules rejected | No | No |
 | Versioned live reload | Yes | Transactional owner reload | Expected-owner program replacement | Capture jobs fixed; live PMD restart required |
 | Authenticated API | Yes | Yes | Managed XDP adapter | Bounded finite capture-job service |
 | Durable configuration restart | Yes | Yes, runtime mode/count bound | No | No |

@@ -28,6 +28,9 @@ compile "$@" -I "$project_dir/include" "$project_dir/tests/scheduler_test.cpp" \
 compile "$@" -I "$project_dir/include" "$project_dir/tests/appliance_test.cpp" \
     "$build_dir/ethernet.o" "$build_dir/ipv4.o" "$build_dir/tcp.o" "$build_dir/config.o" "$build_dir/scheduler.o" "$build_dir/appliance.o" \
     -o "$build_dir/appliance_test"
+compile "$@" -I "$project_dir/include" "$project_dir/tests/flow_index_differential_test.cpp" \
+    "$build_dir/ethernet.o" "$build_dir/ipv4.o" "$build_dir/tcp.o" "$build_dir/config.o" "$build_dir/scheduler.o" "$build_dir/appliance.o" \
+    -o "$build_dir/flow_index_differential_test"
 compile "$@" -I "$project_dir/include" "$project_dir/tests/xdp_test.cpp" \
     "$build_dir/ethernet.o" "$build_dir/ipv4.o" "$build_dir/tcp.o" "$build_dir/config.o" "$build_dir/scheduler.o" "$build_dir/appliance.o" \
     -o "$build_dir/xdp_test"

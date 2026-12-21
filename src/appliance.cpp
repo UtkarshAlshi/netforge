@@ -150,6 +150,9 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
     } else if (header.protocol == 1) {
         if (payload.size() < 8 || internet_checksum(payload) != 0) return drop("icmp_invalid");
     } else return drop("protocol_unsupported");
+    // ICMP echo query mappings (RFC 5508) use the identifier as both tuple ports.
+    const bool icmp_echo = header.protocol == 1 && payload[1] == 0 && (payload[0] == 8 || payload[0] == 0);
+    if (icmp_echo) source_port = destination_port = u16(payload, 4);
 
     // Related ICMP errors quote the post-NAT packet. Only exact live mappings
     // authorize reverse translation; unrelated errors never bypass the ACL.
@@ -159,11 +162,13 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
         const auto quote = payload.subspan(8);
         if (quote.size() < 28 || quote[0] != 0x45 || u16(quote, 2) < 28 ||
             (u16(quote, 6) & 0x3fff) != 0 || internet_checksum(quote.first(20)) != 0 ||
-            (quote[9] != 6 && quote[9] != 17)) return drop("icmp_quote_invalid");
+            (quote[9] != 6 && quote[9] != 17 && !(quote[9] == 1 && quote[20] == 8 && quote[21] == 0)))
+            return drop("icmp_quote_invalid");
         for (const auto& f : flows_) {
             if (ingress != f.egress || quote[9] != f.protocol || destination != f.translated.source ||
-                u32(quote, 12) != f.translated.source || u32(quote, 16) != f.translated.destination ||
-                u16(quote, 20) != f.translated.source_port || u16(quote, 22) != f.translated.destination_port) continue;
+                u32(quote, 12) != f.translated.source || u32(quote, 16) != f.translated.destination) continue;
+            if (f.protocol == 1 ? u16(quote, 24) != f.translated.source_port :
+                (u16(quote, 20) != f.translated.source_port || u16(quote, 22) != f.translated.destination_port)) continue;
             if (header.ttl <= 1) return drop("icmp_related_ttl");
             auto route = route_for(*f.config, f.original.source);
             if (!route || route->port != f.ingress) return drop("icmp_related_route");
@@ -186,9 +191,17 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
             ethernet(out, port->mac, peer->mac, 0x0800); out[22] = header.ttl - 1;
             put32(out, 30, f.original.source);
             if (source == f.translated.destination) put32(out, 26, f.original.destination);
+            if (f.protocol == 1) {
+                // Quoted echo request: the ICMP checksum covers no pseudo-header, so
+                // only the identifier changes it (RFC 1624 incremental update).
+                std::uint32_t sum = (~u16(quote, 22)) & 0xffffU;
+                sum += (~f.translated.source_port) & 0xffffU; sum += f.original.source_port;
+                while (sum >> 16) sum = (sum & 0xffffU) + (sum >> 16);
+                put16(out, 64, static_cast<std::uint16_t>(~sum)); put16(out, 66, f.original.source_port);
+            }
             // RFC 1624 incremental checksum repair works even for truncated quotes.
             const std::size_t offset = f.protocol == 17 ? 26 : 36;
-            if (quote.size() >= offset + 2 && !(f.protocol == 17 && u16(quote, offset) == 0)) {
+            if (f.protocol != 1 && quote.size() >= offset + 2 && !(f.protocol == 17 && u16(quote, offset) == 0)) {
                 std::uint32_t sum = (~u16(quote, offset)) & 0xffffU;
                 const Address before[] = {f.translated.source, f.translated.destination};
                 const Address after[] = {f.original.source, f.original.destination};
@@ -203,7 +216,7 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
                 put16(out, 42 + offset, f.protocol == 17 && repaired == 0 ? 0xffff : repaired);
             }
             put32(out, 54, f.original.source); put32(out, 58, f.original.destination);
-            put16(out, 62, f.original.source_port); put16(out, 64, f.original.destination_port);
+            if (f.protocol != 1) { put16(out, 62, f.original.source_port); put16(out, 64, f.original.destination_port); }
             put16(out, 52, 0); put16(out, 52, internet_checksum(std::span(out).subspan(42, 20)));
             put16(out, 36, 0); put16(out, 36, internet_checksum(std::span(out).subspan(34)));
             ip_checksum(out);
@@ -219,11 +232,15 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
     bool reply_direction = false;
     std::optional<TcpState> next_tcp;
     auto selected = config_;
-    const bool tracked_protocol = header.protocol == 17 || (header.protocol == 6 && config_->tcp_stateful);
+    const bool tracked_protocol = header.protocol == 17 || (header.protocol == 6 && config_->tcp_stateful) || icmp_echo;
+    // Echo mappings are direction-strict: requests match only the original direction
+    // and replies only the reverse, so the queried peer cannot initiate inbound echoes.
+    const bool forward_allowed = !icmp_echo || payload[0] == 8, reverse_allowed = !icmp_echo || payload[0] == 0;
     if (tracked_protocol) {
         if (config_->flow_index) {
             const FlowKey key{original, header.protocol, ingress};
-            const auto forward = forward_index_.find(key), reverse = reverse_index_.find(key);
+            auto forward = forward_allowed ? forward_index_.find(key) : forward_index_.end();
+            auto reverse = reverse_allowed ? reverse_index_.find(key) : reverse_index_.end();
             if (forward != forward_index_.end() && (reverse == reverse_index_.end() || forward->second <= reverse->second)) {
                 matched = &flows_[forward->second]; translated = matched->translated; selected = matched->config;
             } else if (reverse != reverse_index_.end()) {
@@ -233,10 +250,10 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
         } else {
         for (auto& f : flows_) {
             if (f.protocol != header.protocol) continue;
-            if (ingress == f.ingress && original == f.original) {
+            if (forward_allowed && ingress == f.ingress && original == f.original) {
                 matched = &f; translated = f.translated; selected = f.config; break;
             }
-            if (ingress == f.egress && original == reversed(f.translated)) {
+            if (reverse_allowed && ingress == f.egress && original == reversed(f.translated)) {
                 matched = &f; reply_direction = true;
                 translated = reversed(f.original); selected = f.config; break;
             }
@@ -349,7 +366,8 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
     if (!neighbor) return drop("neighbor_missing");
 
     bool new_flow = false;
-    if (!matched && tracked_protocol) {
+    // Unmatched echo replies remain stateless and ACL-governed; only requests map.
+    if (!matched && tracked_protocol && (!icmp_echo || payload[0] == 8)) {
         if (selected->snat && selected->snat->port == route->port) {
             const auto& snat = *selected->snat;
             std::set<std::uint16_t> used;
@@ -363,6 +381,7 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
                     used.contains(static_cast<std::uint16_t>(candidate));
                 if (!occupied) {
                     translated.source = snat.ip; translated.source_port = static_cast<std::uint16_t>(candidate);
+                    if (icmp_echo) translated.destination_port = translated.source_port;
                     allocated = true; break;
                 }
             }
@@ -384,7 +403,10 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
     Bytes out(frame.begin(), frame.begin() + 14 + header.total_length);
     ethernet(out, out_port->mac, neighbor->mac, 0x0800); out[22] = header.ttl - 1;
     put32(out, 26, translated.source); put32(out, 30, translated.destination);
-    if (tracked_protocol && (new_flow || matched)) {
+    if (icmp_echo && (new_flow || matched)) {
+        put16(out, 38, translated.source_port); put16(out, 36, 0);
+        put16(out, 36, internet_checksum(std::span(out).subspan(34)));
+    } else if (tracked_protocol && (new_flow || matched)) {
         put16(out, 34, translated.source_port); put16(out, 36, translated.destination_port);
         const std::size_t checksum_offset = header.protocol == 17 ? 40 : 50;
         // Pure routing does not enable an explicitly absent IPv4 UDP checksum.
@@ -410,8 +432,9 @@ Decision Appliance::process(const std::string& ingress, std::span<const std::uin
         if (service) ++service_cursor_[service_key];
     }
     if (new_flow || matched) account_backend(new_flow ? flows_.back() : *matched, reply_direction, new_flow, out.size());
-    const std::string reason = new_flow ? (header.protocol == 6 ? "new_tcp_mapping" : "new_udp_mapping") :
-        matched ? (header.protocol == 6 ? "tracked_tcp" : "tracked_udp") : "forward";
+    const char* family = header.protocol == 6 ? "tcp" : header.protocol == 1 ? "icmp" : "udp";
+    const std::string reason = new_flow ? std::string("new_") + family + "_mapping" :
+        matched ? std::string("tracked_") + family : "forward";
     return finish({reason, route->port, std::move(out)});
 }
 std::size_t Appliance::FlowKeyHash::operator()(const FlowKey& key) const {
@@ -426,7 +449,8 @@ std::uint64_t Appliance::nat_key(unsigned protocol, Address ip, std::uint16_t po
     return (std::uint64_t(protocol) << 48) | (std::uint64_t(ip) << 16) | port;
 }
 std::uint64_t Appliance::idle_timeout(const Flow& flow) {
-    return flow.protocol == 17 ? flow.config->udp_timeout_ms :
+    // ICMP echo mappings share the datagram idle timeout.
+    return flow.protocol != 6 ? flow.config->udp_timeout_ms :
         flow.tcp.phase == TcpPhase::established ? flow.config->tcp_established_ms :
         (flow.tcp.phase == TcpPhase::closing || flow.tcp.phase == TcpPhase::reset) ? flow.config->tcp_closing_ms :
         flow.config->tcp_handshake_ms;
@@ -558,6 +582,7 @@ std::string Appliance::metrics() const {
         << "netforge_reprocessed_total " << reprocessed_ << '\n'
         << "netforge_udp_mappings " << std::count_if(flows_.begin(), flows_.end(), [](const Flow& f) { return f.protocol == 17; }) << '\n'
         << "netforge_tcp_mappings " << std::count_if(flows_.begin(), flows_.end(), [](const Flow& f) { return f.protocol == 6; }) << '\n'
+        << "netforge_icmp_mappings " << std::count_if(flows_.begin(), flows_.end(), [](const Flow& f) { return f.protocol == 1; }) << '\n'
         << "netforge_config_generation " << config_->generation << '\n';
     out << "netforge_flow_index_enabled " << (config_->flow_index ? 1 : 0) << '\n'
         << "netforge_flow_index_forward_entries " << forward_index_.size() << '\n'

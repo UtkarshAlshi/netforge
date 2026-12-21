@@ -40,6 +40,9 @@ add_test(NAME health COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/t
 add_test(NAME health_controller COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/health_controller_test.py $<TARGET_FILE:netforge> ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_test(NAME appliance_indexed COMMAND appliance_test ${CMAKE_CURRENT_SOURCE_DIR}/examples/indexed-appliance.conf)
+add_executable(flow_index_differential_test tests/flow_index_differential_test.cpp)
+target_link_libraries(flow_index_differential_test PRIVATE netforge_core)
+add_test(NAME flow_index_differential COMMAND flow_index_differential_test)
 
 add_executable(xdp_test tests/xdp_test.cpp)
 target_link_libraries(xdp_test PRIVATE netforge_core)

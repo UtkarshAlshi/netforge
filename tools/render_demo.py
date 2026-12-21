@@ -7,7 +7,7 @@ import struct
 
 TITLES = {'route': '1. IPv4 routing', 'nat': '2. Source NAT', 'service': '3. Load balancing and flow affinity',
           'ttl': '4. TTL expiry', 'malformed': '5. Malformed input'}
-NOTES = {'route': 'The next hop changes the Ethernet addresses; IPv4 TTL decreases from64 to63.',
+NOTES = {'route': 'The next hop changes the Ethernet addresses; IPv4 TTL decreases from64 to63. The echo request leaves with the SNAT address through an ICMP query mapping.',
          'nat': 'The private client tuple becomes10.77.0.254:40000 on egress.',
          'service': 'New flows select backend A then B. Reusing the first tuple returns to A.',
          'ttl': 'A transit packet with TTL1 produces an ICMP Time Exceeded response.',

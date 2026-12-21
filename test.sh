@@ -13,6 +13,7 @@ python3 "$project_dir/tests/xdp_compile_test.py" "$build_dir/nf-xdp-compile" "$p
 "$build_dir/workers_test" "$project_dir"
 "$build_dir/appliance_test" "$project_dir/examples/appliance.conf"
 "$build_dir/appliance_test" "$project_dir/examples/indexed-appliance.conf"
+"$build_dir/flow_index_differential_test"
 python3 "$project_dir/tests/cli_test.py" "$build_dir/netforge" "$project_dir"
 python3 "$project_dir/tests/control_test.py" "$build_dir/netforge" "$project_dir"
 python3 "$project_dir/tests/fleet_journal_test.py" "$project_dir"

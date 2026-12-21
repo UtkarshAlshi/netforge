@@ -47,7 +47,10 @@ def main():
                     assert checksum(emitted[26:34]+b'\x00\x11'+struct.pack('!H',length)+emitted[34:34+length])==0
                 elif emitted[23]==1:
                     assert checksum(emitted[34:])==0
-        if name=='route': assert decisions[0]['reason']=='forward' and bytes.fromhex(decisions[0]['frame'])[22]==63
+        if name=='route':
+            routed = bytes.fromhex(decisions[0]['frame'])
+            # The echo request also receives an ICMP query mapping: no private source leaks past SNAT.
+            assert decisions[0]['reason']=='new_icmp_mapping' and routed[22]==63 and routed[26:30]==bytes([10,77,0,254])
         if name=='nat': assert decisions[0]['reason']=='new_udp_mapping' and bytes.fromhex(decisions[0]['frame'])[26:30]==bytes([10,77,0,254])
         if name=='service':
             assert [bytes.fromhex(d['frame'])[33] for d in decisions]==[130,131,130]

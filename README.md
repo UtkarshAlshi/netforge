@@ -63,7 +63,7 @@ hex, generated JSON and source/executable hashes. Expected outcomes:
 
 | Scenario | Result you can explain |
 |---|---|
-| Routing | TTL64 becomes63; Ethernet next-hop addresses change |
+| Routing | TTL64 becomes63; Ethernet next-hop addresses change; the ping leaves with the SNAT address |
 | Source NAT | Client source becomes `10.77.0.254:40000` |
 | Load balancing | Three packets select A, B, A; the first flow stays pinned |
 | TTL expiry | TTL1 produces ICMP Time Exceeded |
