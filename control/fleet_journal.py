@@ -22,10 +22,13 @@ def intent(nodes):
         raise ValueError('fleet must contain 1..16 nodes')
     result = []
     for node in nodes:
-        versions = [line.split()[1:] for line in node['body'].splitlines()
-                    if line.split() and line.split()[0] == 'version']
+        # Match the C++ parser: '#' starts a comment anywhere on a line.
+        directives = [line.split('#', 1)[0].split() for line in node['body'].split('\n')]
+        versions = [fields[1:] for fields in directives if fields and fields[0] == 'version']
         if len(versions) != 1 or len(versions[0]) != 1:
             raise ValueError('exactly one version directive required')
+        if not versions[0][0].isascii() or not versions[0][0].isdigit():
+            raise ValueError('version must be a decimal generation')
         generation = int(versions[0][0])
         if not node['expected_generation'] < generation <= 0xffffffff:
             raise ValueError('candidate must advance expected generation')
@@ -99,7 +102,8 @@ class Journal:
                 continue
             self.record['states'][i] = 'intended'
             self.save()  # Durable intent precedes HTTP; any failure requires reconciliation.
-            body = json.dumps({'expected_generation': target['expected'], 'config': node['body']}).encode()
+            body = json.dumps({'expected_generation': target['expected'], 'config': node['body']},
+                              ensure_ascii=False).encode()
             if len(body) > 80000:
                 raise ValueError('encoded request exceeds bound')
             status = request(node, 'POST', '/v1/config', body)

@@ -55,6 +55,15 @@ emit({{"event":"stopped"}})
     fake.chmod(0o700)
     initial = project / "examples" / "appliance.conf"
     base = initial.read_text()
+    # Regression: GET /v1/config serves the file as a JSON string, so a non-UTF-8
+    # byte (accepted by the C++ parser inside a comment) must be rejected up front.
+    latin = root / "latin1.conf"
+    latin.write_bytes(initial.read_bytes() + b"# caf\xe9\n")
+    try:
+        agent.Agent(fake, latin, root / "latin-state")
+        raise AssertionError("non-UTF-8 configuration accepted")
+    except ValueError:
+        pass
     instance = agent.Agent(fake, initial, root / "state")
     assert (root / "state" / "token").stat().st_mode & 0o777 == 0o600
     assert (root / "state").stat().st_mode & 0o777 == 0o700

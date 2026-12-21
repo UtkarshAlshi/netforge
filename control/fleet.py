@@ -7,6 +7,8 @@ import json
 import pathlib
 import urllib.parse
 
+MAX_RESPONSE = 450000
+
 
 def load_plan(path):
     path = pathlib.Path(path).resolve()
@@ -50,8 +52,10 @@ def request(node, method, path, body=None):
         connection.request(method, path, body=body, headers={"Authorization": "Bearer " + node["token"],
                                                             "Content-Type": "application/json"})
         response = connection.getresponse()
-        raw = response.read(65537)
-        if len(raw) > 65536:
+        # GET /v1/config returns a JSON-escaped configuration of up to 64 KiB, which
+        # can expand to ~6x (\uXXXX escapes); use the same bound as the health controller.
+        raw = response.read(MAX_RESPONSE + 1)
+        if len(raw) > MAX_RESPONSE:
             raise RuntimeError("oversize agent response")
         result = json.loads(raw)
         if response.status != 200:

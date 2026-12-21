@@ -89,6 +89,10 @@ class Agent:
     def validate(self, data):
         if not data or len(data) > MAX_CONFIG:
             raise ValueError("configuration must be 1..65536 bytes")
+        try:
+            data.decode("utf-8")  # GET /v1/config serves the active file as a JSON string.
+        except UnicodeDecodeError as error:
+            raise ValueError("configuration must be UTF-8") from error
         fd, name = tempfile.mkstemp(dir=self.state, prefix=".validate-")
         try:
             with os.fdopen(fd, "wb") as out:

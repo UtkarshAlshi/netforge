@@ -80,3 +80,35 @@ with tempfile.TemporaryDirectory() as temp:
         assert posts == [0] and [item['generation'] for item in state] == [1, 1]
     finally: journal.close()
 print('PASS: pre-apply connection failure preserves intent; rejoin refuses blind retry without another POST')
+
+# Regression: a trailing comment on the version line is valid configuration syntax.
+commented = fleet.intent([{'name': 'c', 'url': 'http://127.0.0.1:9100', 'expected_generation': 1,
+                           'body': 'version 2  # bump for rollout\n# version 9 in a comment\n'}])
+assert commented[0]['generation'] == 2
+for body in ('version 2\nversion 3\n', 'version +2\n', 'version 2 3\n'):
+    try: fleet.intent([{'name': 'c', 'url': 'http://127.0.0.1:9100', 'expected_generation': 1, 'body': body}])
+    except ValueError: pass
+    else: raise AssertionError('invalid version directive accepted: ' + body)
+print('PASS: version directive parsing ignores comments and rejects ambiguous/non-decimal versions')
+
+# Regression: GET /v1/config JSON-escapes a configuration of up to 64 KiB, so the
+# client response bound must exceed the raw configuration bound.
+import fleet as fleet_client
+config = ''.join('# padding é line %05d\n' % i for i in range(3000))[:65000]
+payload = json.dumps({'generation': 3, 'config': config, 'request_id': 'x'}).encode()
+assert len(payload) > 65536
+class StubResponse:
+    status = 200
+    def read(self, limit): return payload[:limit]
+class StubConnection:
+    def __init__(self, *_, **__): pass
+    def request(self, *_, **__): pass
+    def getresponse(self): return StubResponse()
+    def close(self): pass
+original_connection = fleet_client.http.client.HTTPConnection
+fleet_client.http.client.HTTPConnection = StubConnection
+try:
+    assert fleet_client.request({'port': 9000, 'token': 't'}, 'GET', '/v1/config')['config'] == config
+finally:
+    fleet_client.http.client.HTTPConnection = original_connection
+print('PASS: fleet client accepts a JSON-escaped maximum-size configuration response')
