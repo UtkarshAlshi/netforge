@@ -160,5 +160,4 @@ worker ownership, reload boundary and recovery guarantees.
 - [Documentation index](docs/README.md) — choose a reading path.
 - [Configuration reference](docs/reference/configuration.md) — grammar and policy semantics.
 - [Security and threat model](SECURITY.md) — privileges and trust boundaries.
-- [Interview/resume guide](docs/portfolio.md) — factual bullets and design questions.
 - [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE).

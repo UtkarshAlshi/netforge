@@ -11,7 +11,6 @@ release is0.1.0; the guides below describe current behavior.
 | Run and demonstrate it | [Getting started](getting-started.md) → [demo walkthrough](demo.md) |
 | Evaluate the evidence | [Results](results.md) → [committed raw observations](../results/portable-0.1.0/README.md) |
 | Operate an isolated Linux lab | [Live lab](live-lab.md) → [operations](operations.md) → [security](../SECURITY.md) |
-| Explain it in an interview | [Portfolio guide](portfolio.md) → [design reference](reference/design.md) |
 
 ## Implementation reference
 
